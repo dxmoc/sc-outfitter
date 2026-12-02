@@ -77,8 +77,10 @@ public static class AppTests
 
 public static class PlannerTests
 {
-    public static Task RunAsync(TestRunner t)
+    public static async Task RunAsync(TestRunner t)
     {
+        await LoadCancelAsync(t).ConfigureAwait(false);
+
         DataStore store = Fixtures.Store();
         Location start = store.Starmap.Locate("Everus Harbor")!;
         Plan plan = Planner.Make(store, Fixtures.ShipJson(), start, Goals.Default(), new PlanOptions());
@@ -102,6 +104,54 @@ public static class PlannerTests
         }
 
         t.Check("hull without hardpoints is reported", threw);
-        return Task.CompletedTask;
+    }
+
+    /// <summary>A user cancellation while UEX prices load must not be swallowed as "UEX down".</summary>
+    private static async Task LoadCancelAsync(TestRunner t)
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "sc-outfitter-test-" + Guid.NewGuid().ToString("N"));
+        var client = new WikiClient(dir);
+        try
+        {
+            // everything but the UEX prices comes from the cache, so nothing touches the network
+            const string empty = "{\"data\":[],\"meta\":{\"last_page\":1}}";
+            var urls = new List<string> { $"{WikiClient.Wiki}/vehicles?limit=50&page=1", $"{WikiClient.Uex}/terminals?type=item" };
+            urls.AddRange(Catalog.Types.Select(x => $"{WikiClient.Wiki}/items?filter%5Btype%5D={x.WikiType}&limit=100&page=1"));
+            foreach (string url in urls)
+            {
+                string name = Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes(url)));
+                File.WriteAllText(Path.Combine(dir, name + ".json"), empty);
+            }
+
+            using var cts = new CancellationTokenSource();
+            var progress = new CancelOn("Loading current prices", cts);
+            Exception? error = null;
+            try
+            {
+                await DataStore.LoadAsync(client, progress, cts.Token).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+            }
+
+            t.Check("cancelled while loading prices propagates", error is OperationCanceledException,
+                error?.GetType().Name ?? "no exception");
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    private sealed class CancelOn(string prefix, CancellationTokenSource cts) : IProgress<string>
+    {
+        public void Report(string value)
+        {
+            if (value.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                cts.Cancel();
+            }
+        }
     }
 }

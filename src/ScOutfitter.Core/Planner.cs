@@ -37,9 +37,11 @@ public sealed class DataStore
             live = Core.Catalog.ApplyUexPrices(catalog, prices);
             newest = prices.Count > 0 ? prices.Max(p => p.Modified) : null;
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or InvalidDataException)
+        catch (Exception ex) when (ex is HttpRequestException or InvalidDataException
+                                   || (ex is TaskCanceledException && !ct.IsCancellationRequested))
         {
-            // UEX down: the wiki mirror prices already in the catalog are good enough for today
+            // UEX down (or the HttpClient timed out): the wiki mirror prices already in the catalog
+            // are good enough for today. A cancellation by the caller propagates.
         }
 
         progress?.Report("Loading star map ...");
