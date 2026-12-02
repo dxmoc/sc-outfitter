@@ -213,16 +213,26 @@ public sealed partial class Starmap
     {
         string sys = term.Str("star_system_name");
         string? system = sys.Length > 0 ? Capitalize(sys) : null;
-        foreach (string field in new[] { "space_station_name", "city_name", "outpost_name", "moon_name", "planet_name", "orbit_name" })
+        string[] places = ["space_station_name", "city_name", "outpost_name"];
+        Location? fallback = null;
+        foreach (string field in places.Concat(["moon_name", "planet_name", "orbit_name"]))
         {
             string val = term.Str(field);
             if (val.Length > 0 && Locate(val, system) is { } loc)
             {
+                // an unmapped outpost like "ArcCorp Mining Area 999" fuzzy-matches the planet; the
+                // moon or planet field further down is more accurate, so only fall back to it
+                if (loc.Kind == LocationKind.Body && places.Contains(field))
+                {
+                    fallback ??= loc;
+                    continue;
+                }
+
                 return loc;
             }
         }
 
-        return null;
+        return fallback;
     }
 
     // ---------- travel ----------

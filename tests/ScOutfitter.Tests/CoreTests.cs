@@ -47,6 +47,13 @@ public static class StarmapTests
 
         var term = new JsonObject { ["star_system_name"] = "Stanton", ["space_station_name"] = "Baijini Point", ["planet_name"] = "ArcCorp" };
         t.Equal("terminal resolves to its station", "Baijini Point", map.LocateTerminal(term)?.Name);
+        var unmappedOutpost = new JsonObject
+        {
+            ["star_system_name"] = "Stanton", ["outpost_name"] = "ArcCorp Mining Area 999", ["moon_name"] = "Wala", ["planet_name"] = "ArcCorp",
+        };
+        t.Equal("unmapped outpost resolves to its moon, not the planet in its name", "Wala", map.LocateTerminal(unmappedOutpost)?.Name);
+        var outpostOnly = new JsonObject { ["star_system_name"] = "Stanton", ["outpost_name"] = "ArcCorp Mining Area 999" };
+        t.Equal("without moon or planet the fuzzy body match is still used", "ArcCorp", map.LocateTerminal(outpostOnly)?.Name);
         return Task.CompletedTask;
     }
 }
