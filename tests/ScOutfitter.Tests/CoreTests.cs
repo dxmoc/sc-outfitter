@@ -292,6 +292,18 @@ public static class CatalogTests
         t.Equal("same name+size merged", 2, merged.Count);
         t.Check("offers merged onto the first entry", merged.First(m => m.Size == 3).Buyable);
 
+        // wiki data: both Tempest entries carry the same mirrored offers, UEX sells only the base uuid;
+        // the API returns them in either order (a name filter puts the CitCon one first)
+        const string offers = "\"uex_prices\":{\"purchase\":[{\"terminal_id\":189,\"terminal_name\":\"Ship Weapons - CRU-L5\",\"price_buy\":315}]}";
+        var tempest = JsonNode.Parse($$$"""{"name":"Tempest II Missile","size":2,"uuid":"4317f2fc-4044-454e-8400-25c2e3c65136","class_name":"MISL_S02_CS_FSKI_Tempest","missile":{"damage_total":1700,"flight":{"speed":1029,"range":30870}},{{{offers}}}}""")!;
+        var citCon = JsonNode.Parse($$$"""{"name":"Tempest II Missile","size":2,"uuid":"a655616b-772f-4760-b6a1-404497eb10ec","class_name":"MISL_S02_CS_FSKI_Tempest_CitCon","missile":{"damage_total":17544.6,"flight":{"speed":1029,"range":30870}},{{{offers}}}}""")!;
+        foreach ((string order, JsonNode[] list) in new[] { ("base first", new[] { tempest, citCon }), ("CitCon first", new[] { citCon, tempest }) })
+        {
+            Component m = Catalog.Build(Kind.Missile, list).Single();
+            t.Close($"Tempest keeps the base damage ({order})", 1700, m.Stat("damage"));
+            t.Equal($"Tempest keeps the base uuid ({order})", "4317f2fc-4044-454e-8400-25c2e3c65136", m.Uuid);
+        }
+
         var qd = JsonNode.Parse("""
             {"name":"Atlas","size":1,"grade":"A","quantum_drive":{"fuel_rate":7.546e-9,
              "standard_jump":{"drive_speed":259054500,"cooldown_time":7.6,"stage_two_accel_rate":26053770,"spool_up_time":4.2}}}

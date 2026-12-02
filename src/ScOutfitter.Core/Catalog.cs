@@ -129,7 +129,19 @@ public static class Catalog
             (string Name, int Size) key = (comp.Name, comp.Size);
             if (byKey.TryGetValue(key, out Component? existing))
             {
-                existing.Offers.AddRange(comp.Offers);
+                // the wiki copies a name's shop offers onto every entry of that name, so a game variant
+                // (MISL_S02_CS_FSKI_Tempest_CitCon, 17544.6 dmg) looks as sold as its base item (1700 dmg);
+                // UEX sells only the base uuid, so the base entry's stats win whatever the order
+                if (comp.ClassName.Length > 0 && comp.Buyable && existing.Buyable &&
+                    existing.ClassName.StartsWith(comp.ClassName + "_", StringComparison.Ordinal))
+                {
+                    comp.Offers.AddRange(existing.Offers);
+                    byKey[key] = comp;
+                }
+                else
+                {
+                    existing.Offers.AddRange(comp.Offers);
+                }
             }
             else
             {
