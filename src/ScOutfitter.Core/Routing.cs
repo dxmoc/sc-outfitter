@@ -97,13 +97,18 @@ public static class Router
     public static Trip Plan(IReadOnlyList<Pick> picks, IReadOnlyDictionary<int, JsonNode> terminals, Starmap starmap,
         Location start, QuantumDrive qd, double auecPerMinute = 0, int maxStops = 5)
     {
-        // what to buy, and where each item is on offer
+        // what to buy, and where each item is on offer; one name can be several parts
+        // (Revenant Gatling S3/S4), those get the size in their label
+        List<Component> buying = picks.Where(p => !p.Keep).Select(p => p.Component).Distinct(ReferenceEqualityComparer.Instance)
+            .Cast<Component>().ToList();
         var needed = new Dictionary<string, int>(StringComparer.Ordinal);
         var comps = new Dictionary<string, Component>(StringComparer.Ordinal);
         foreach (Pick p in picks.Where(p => !p.Keep))
         {
-            needed[p.Component.Name] = needed.GetValueOrDefault(p.Component.Name) + p.Quantity;
-            comps[p.Component.Name] = p.Component;
+            Component c = p.Component;
+            string item = buying.Any(o => !ReferenceEquals(o, c) && o.Name == c.Name) ? $"{c.Name} (S{c.Size})" : c.Name;
+            needed[item] = needed.GetValueOrDefault(item) + p.Quantity;
+            comps[item] = c;
         }
 
         var mapped = new Dictionary<string, Dictionary<string, Option>>(StringComparer.Ordinal);   // item -> location key -> option

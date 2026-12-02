@@ -12,6 +12,8 @@ public sealed class Slot
     public string Path { get => _path ?? Port; init => _path = value; }
     private readonly string? _path;
     public string? Equipped { get; init; }
+    /// <summary>Size of the equipped item (0 unknown): the same name exists in several sizes (Revenant Gatling S3/S4).</summary>
+    public int EquippedSize { get; init; }
     /// <summary>Gun slot currently carrying a gimbal mount.</summary>
     public bool Gimbal { get; init; }
     /// <summary>Missile rack slots: what the stock rack is loaded with.</summary>
@@ -97,6 +99,7 @@ public static class ShipLoader
             string path = prefix + p.Str("name");
             int size = p.Int("sizes", "max");
             string? equipped = p.StrOrNull("equipped_item", "name");
+            int equippedSize = p.Int("equipped_item", "size");
             List<JsonNode> children = p.Arr("ports").ToList();
             bool editable = p.BoolOr(true, "editable");
             (HashSet<string> req, HashSet<string> offered) = Tags(vehicleTags, p);
@@ -106,7 +109,7 @@ public static class ShipLoader
                 string? missile = children.FirstOrDefault(c => c.Str("type") == "Missile").StrOrNull("equipped_item", "name");
                 slots.Add(new Slot
                 {
-                    Kind = Kind.MissileRack, Size = size, Port = p.Str("name"), Path = path, Equipped = equipped,
+                    Kind = Kind.MissileRack, Size = size, Port = p.Str("name"), Path = path, Equipped = equipped, EquippedSize = equippedSize,
                     EquippedMissile = missile, RequiredTags = req, PortTags = offered, Fixed = !editable,
                 });
                 continue;
@@ -116,7 +119,7 @@ public static class ShipLoader
             {
                 slots.Add(new Slot
                 {
-                    Kind = kind, Size = size, Port = p.Str("name"), Path = path, Equipped = equipped,
+                    Kind = kind, Size = size, Port = p.Str("name"), Path = path, Equipped = equipped, EquippedSize = equippedSize,
                     RequiredTags = req, PortTags = offered, Fixed = !editable,
                 });
                 continue;
@@ -128,6 +131,7 @@ public static class ShipLoader
                 JsonNode? childGun = children.FirstOrDefault(c => c.Str("type") == "WeaponGun" || Compatible(c, "WeaponGun"));
                 bool isGimbal = childGun is not null && (equipped ?? string.Empty).Contains("gimbal", StringComparison.OrdinalIgnoreCase);
                 string? childEquipped = childGun.StrOrNull("equipped_item", "name");
+                int childEquippedSize = childGun.Int("equipped_item", "size");
                 (req, offered) = Tags(vehicleTags, p, childGun);
 
                 if (!editable && childGun is not null)
@@ -137,7 +141,7 @@ public static class ShipLoader
                     slots.Add(new Slot
                     {
                         Kind = Kind.Gun, Size = childSize > 0 ? childSize : size, Port = p.Str("name"), Path = path,
-                        Equipped = childEquipped, Gimbal = isGimbal, RequiredTags = req, PortTags = offered,
+                        Equipped = childEquipped, EquippedSize = childEquippedSize, Gimbal = isGimbal, RequiredTags = req, PortTags = offered,
                         Fixed = !childGun.BoolOr(true, "editable"),
                     });
                 }
@@ -146,7 +150,8 @@ public static class ShipLoader
                     slots.Add(new Slot
                     {
                         Kind = Kind.Gun, Size = size, Port = p.Str("name"), Path = path,
-                        Equipped = isGimbal ? childEquipped : equipped, Gimbal = false,
+                        Equipped = isGimbal ? childEquipped : equipped, EquippedSize = isGimbal ? childEquippedSize : equippedSize,
+                        Gimbal = false,
                         RequiredTags = req, PortTags = offered, Fixed = !editable,
                     });
                 }
@@ -154,7 +159,8 @@ public static class ShipLoader
                 {
                     slots.Add(new Slot
                     {
-                        Kind = Kind.Gun, Size = size - 1, Port = p.Str("name"), Path = path, Equipped = childEquipped, Gimbal = true,
+                        Kind = Kind.Gun, Size = size - 1, Port = p.Str("name"), Path = path, Equipped = childEquipped,
+                        EquippedSize = childEquippedSize, Gimbal = true,
                         RequiredTags = req, PortTags = offered,
                     });
                 }

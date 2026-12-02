@@ -136,6 +136,20 @@ public static class RoutingTests
         t.Equal("extra stop keeps its system", "Nyx", odd.Extra.Single().System);
         t.Equal("unsold item reported", "Unsold Gun", odd.Unavailable.SingleOrDefault());
         t.Equal("kept picks are not bought", 0, Router.Plan([new Pick { Slot = gunSlot, Component = bigGun, Keep = true }], store.Terminals, map, start, qd).Stops.Count);
+
+        // real UEX catalog: "Revenant Gatling" is an S3 and an S4 gun, both sold for 56955 aUEC
+        Component rev3 = Fixtures.Comp("Revenant Gatling", Kind.Gun, 3, new() { ["dps"] = 1054, ["range"] = 2166 }, 56955, 1);
+        Component rev4 = Fixtures.Comp("Revenant Gatling", Kind.Gun, 4, new() { ["dps"] = 1266, ["range"] = 2799 }, 56955, 1);
+        Slot s4 = new() { Kind = Kind.Gun, Size = 4, Port = "g4" };
+        Trip revs = Router.Plan([
+            new Pick { Slot = gunSlot, Component = rev3 },
+            new Pick { Slot = s4, Component = rev4 },
+            new Pick { Slot = s4, Component = rev4 },
+        ], store.Terminals, map, start, qd);
+        List<Buy> revBuys = revs.Stops.Single().Buys;
+        t.Equal("same name, two sizes: two buys", "Revenant Gatling (S3) x1,Revenant Gatling (S4) x2",
+            string.Join(",", revBuys.OrderBy(b => b.Item, StringComparer.Ordinal).Select(b => $"{b.Item} x{b.Quantity}")));
+        t.Equal("same name, two sizes: cost of all three", 3 * 56955, revs.Cost);
         return Task.CompletedTask;
     }
 }
@@ -211,6 +225,44 @@ public static class OptimizerTests
         List<Pick> capped = Optimizer.Choose(ship, gradedCat, Goals.Default(), maxGrade: "B");
         t.Equal("max grade B picks the best B gun, not an A gun", "Grade B Gun",
             capped.First(p => p.Slot.Port == "hardpoint_gun_nose").Component.Name);
+
+        // real UEX catalog: one name, several sizes. The fitted S4 Revenant must not resolve to the
+        // S3 one listed first, and each ST-205 rack (S4: 8x S2 missiles, S10: 7x S10 torpedoes)
+        // gets missiles for its own tubes.
+        var realCat = new Dictionary<Kind, List<Component>>
+        {
+            [Kind.Gun] =
+            [
+                Fixtures.Comp("Revenant Gatling", Kind.Gun, 3, new() { ["dps"] = 1054, ["range"] = 2166 }, 56955, 1),
+                Fixtures.Comp("Revenant Gatling", Kind.Gun, 4, new() { ["dps"] = 1266, ["range"] = 2799 }, 56955, 1),
+            ],
+            [Kind.MissileRack] =
+            [
+                Fixtures.Comp("ST-205 Missile Rack", Kind.MissileRack, 4, new() { ["count"] = 8, ["missile_size"] = 2 }),
+                Fixtures.Comp("ST-205 Missile Rack", Kind.MissileRack, 10, new() { ["count"] = 7, ["missile_size"] = 10 }),
+            ],
+            [Kind.Missile] =
+            [
+                Fixtures.Comp("Tempest II-G Missile", Kind.Missile, 2, new() { ["damage"] = 2400, ["speed"] = 1029 }, 1000, 1),
+                Fixtures.Comp("EX-T10-CS \"Executor\" Torpedo", Kind.Missile, 10, new() { ["damage"] = 805000, ["speed"] = 375 }, 100000, 1),
+            ],
+        };
+        var realShip = System.Text.Json.Nodes.JsonNode.Parse("""
+            {"name":"Same Names","ports":[
+              {"name":"hardpoint_gun","type":"WeaponGun","sizes":{"min":4,"max":4},"editable":true,
+               "equipped_item":{"name":"Revenant Gatling","size":4},"compatible_types":[{"type":"WeaponGun"}]},
+              {"name":"hardpoint_rack","type":"MissileLauncher","sizes":{"min":4,"max":4},"editable":true,
+               "equipped_item":{"name":"ST-205 Missile Rack","size":4},
+               "ports":[{"name":"missile_01_attach","type":"Missile","sizes":{"min":2,"max":2},
+                         "equipped_item":{"name":"Tempest II-G Missile","size":2}}]}]}
+            """)!;
+        List<Pick> realPicks = Optimizer.Choose(ShipLoader.FromJson(realShip), realCat, Goals.Default());
+        Pick revenant = realPicks.Single(p => p.Component.Kind == Kind.Gun);
+        t.Equal("fitted S4 Revenant resolved by size", 4, revenant.Component.Size);
+        t.Check("fitted S4 Revenant kept", revenant.Keep);
+        Pick st205 = realPicks.Single(p => p.Component.Kind == Kind.Missile);
+        t.Equal("ST-205 S4 gets S2 missiles", "Tempest II-G Missile", st205.Component.Name);
+        t.Equal("ST-205 S4 holds 8", 8, st205.Quantity);
         return Task.CompletedTask;
     }
 }

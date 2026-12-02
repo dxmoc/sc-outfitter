@@ -142,11 +142,11 @@ public static class Optimizer
 
     /// <summary>
     /// Gives every rack a payload/range stat from the best missile of its tube size and returns
-    /// {rack name: best missile}.
+    /// {rack: best missile}. Keyed by the rack itself: one name can be several racks (ST-205 S4 and S10).
     /// </summary>
-    private static Dictionary<string, Component> AttachRackStats(List<Component> racks, List<Component> missiles, Goals goals)
+    private static Dictionary<Component, Component> AttachRackStats(List<Component> racks, List<Component> missiles, Goals goals)
     {
-        var best = new Dictionary<string, Component>(StringComparer.Ordinal);
+        var best = new Dictionary<Component, Component>(ReferenceEqualityComparer.Instance);
         foreach (Component rack in racks)
         {
             Component? m = Best(MissileCandidates(missiles, (int)rack.Stat("missile_size")), goals);
@@ -157,7 +157,7 @@ public static class Optimizer
                 continue;
             }
 
-            best[rack.Name] = m;
+            best[rack] = m;
             rack.Stats["payload"] = rack.Stat("count") * m.Stat("damage");
             rack.Stats["range"] = m.Stat("range");
         }
@@ -176,11 +176,14 @@ public static class Optimizer
         bool keepEqual = true, string? maxGrade = null, bool trustStock = true)
     {
         var picks = new List<Pick>();
-        Dictionary<string, Component> byName = catalog.Values.SelectMany(c => c)
-            .GroupBy(c => c.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        // one name can be several parts (Revenant Gatling S3/S4): match the fitted size first
+        List<Component> all = catalog.Values.SelectMany(c => c).ToList();
+        Dictionary<(string, int), Component> byNameSize = all.GroupBy(c => (c.Name, c.Size)).ToDictionary(g => g.Key, g => g.First());
+        Dictionary<string, Component> byName = all.GroupBy(c => c.Name, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
         List<Component> missiles = catalog.TryGetValue(Kind.Missile, out List<Component>? ms) ? ms : [];
         List<Component> racks = catalog.TryGetValue(Kind.MissileRack, out List<Component>? rs) ? rs : [];
-        Dictionary<string, Component> bestMissiles = AttachRackStats(racks, missiles, goals);
+        Dictionary<Component, Component> bestMissiles = AttachRackStats(racks, missiles, goals);
 
         foreach (Slot slot in ship.Slots)
         {
@@ -196,7 +199,8 @@ public static class Optimizer
                 }
             }
 
-            Component? stock = slot.Equipped is not null && byName.TryGetValue(slot.Equipped, out Component? sc) ? sc : null;
+            Component? stock = slot.Equipped is null ? null
+                : byNameSize.GetValueOrDefault((slot.Equipped, slot.EquippedSize)) ?? byName.GetValueOrDefault(slot.Equipped);
             Component? chosen;
             bool keep;
 
@@ -232,13 +236,13 @@ public static class Optimizer
                     continue;
                 }
 
-                keep = current is not null && (current.Name == best.Name ||
+                keep = current is not null && (ReferenceEquals(current, best) ||
                        (keepEqual && Score(current, goals, cands) >= Score(best, goals, cands)));
                 chosen = keep ? current! : best;
                 picks.Add(new Pick { Slot = slot, Component = chosen, Keep = keep, Stock = slot.Equipped });
             }
 
-            if (slot.Kind == Kind.MissileRack && bestMissiles.TryGetValue(chosen.Name, out Component? missile))
+            if (slot.Kind == Kind.MissileRack && bestMissiles.TryGetValue(chosen, out Component? missile))
             {
                 int count = (int)chosen.Stat("count");
                 bool missileKeep = keep && trustStock && slot.EquippedMissile == missile.Name;
