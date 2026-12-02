@@ -188,7 +188,8 @@ public static class Optimizer
             List<Component> cands = Candidates(comps, slot, exact: slot.Kind != Kind.Gun);
             if (maxGrade is not null)
             {
-                List<Component> capped = cands.Where(c => string.CompareOrdinal(c.Grade, maxGrade) <= 0).ToList();
+                // A is the best grade, so a cap of B allows B, C and D; unknown grades ("?") stay in
+                List<Component> capped = cands.Where(c => c.Grade == "?" || string.CompareOrdinal(c.Grade, maxGrade) >= 0).ToList();
                 if (capped.Count > 0)
                 {
                     cands = capped;

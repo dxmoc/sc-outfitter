@@ -196,6 +196,14 @@ public static class OptimizerTests
 
         List<Pick> graded = Optimizer.Choose(ship, cat, Goals.Default(), maxGrade: "B");
         t.Check("max grade B still yields a gun (fallback when nothing fits)", graded.Any(p => p.Component.Kind == Kind.Gun));
+
+        // the cap excludes better grades (A best), not worse ones
+        Dictionary<Kind, List<Component>> gradedCat = Fixtures.Catalog();
+        gradedCat[Kind.Gun].Add(Fixtures.Comp("Grade B Gun", Kind.Gun, 3, new() { ["dps"] = 800 }, 8000, 2, grade: "B"));
+        gradedCat[Kind.Gun].Add(Fixtures.Comp("Grade C Gun", Kind.Gun, 3, new() { ["dps"] = 700 }, 7000, 2, grade: "C"));
+        List<Pick> capped = Optimizer.Choose(ship, gradedCat, Goals.Default(), maxGrade: "B");
+        t.Equal("max grade B picks the best B gun, not an A gun", "Grade B Gun",
+            capped.First(p => p.Slot.Port == "hardpoint_gun_nose").Component.Name);
         return Task.CompletedTask;
     }
 }
